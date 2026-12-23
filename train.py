@@ -174,7 +174,6 @@ def save_training_results(
     target.write_text("\n".join(lines), encoding="utf-8")
     return target
 
-
 def save_learning_curve(
     scores: list[int],
     rewards: list[float],
