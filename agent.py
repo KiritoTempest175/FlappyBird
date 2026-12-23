@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import pickle
 from pathlib import Path
 from typing import Any
@@ -111,9 +112,35 @@ class QLearningAgent:
         return self.epsilon
 
     def save(self, path: str | Path, metadata: dict[str, Any] | None = None) -> Path:
-        """Save the Q-table, hyperparameters, and optional metadata to .pkl or .npy."""
+        """Save the Q-table to .csv (human-readable), .pkl, or .npy."""
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
+
+        suffix = target.suffix.lower()
+        if suffix == "":
+            target = target.with_suffix(".csv")
+            suffix = ".csv"
+
+        if suffix == ".csv":
+            use_vy = bool((metadata or {}).get("state_config", {}).get("use_vy", False))
+            if self.q_table:
+                first_key = next(iter(self.q_table))
+                use_vy = len(first_key) == 3
+
+            header = (
+                ["dx_bin", "dy_bin", "vy_bin", "q_do_nothing", "q_flap", "best_action", "action_name"]
+                if use_vy
+                else ["dx_bin", "dy_bin", "q_do_nothing", "q_flap", "best_action", "action_name"]
+            )
+            with target.open("w", newline="", encoding="utf-8") as fh:
+                writer = csv.writer(fh)
+                writer.writerow(header)
+                for state, q_vals in sorted(self.q_table.items()):
+                    q0, q1 = float(q_vals[0]), float(q_vals[1])
+                    best = 0 if q0 >= q1 else 1
+                    name = "Do Nothing" if best == 0 else "Flap"
+                    writer.writerow([*state, f"{q0:.6f}", f"{q1:.6f}", best, name])
+            return target
 
         payload: dict[str, Any] = {
             "q_table": self.q_table,
@@ -127,16 +154,13 @@ class QLearningAgent:
             "metadata": dict(metadata) if metadata else {},
         }
 
-        suffix = target.suffix.lower()
         if suffix == ".npy":
             np.save(target, np.array(payload, dtype=object), allow_pickle=True)
-        elif suffix in (".pkl", ".pickle", ""):
-            if suffix == "":
-                target = target.with_suffix(".pkl")
+        elif suffix in (".pkl", ".pickle"):
             with target.open("wb") as fh:
                 pickle.dump(payload, fh, protocol=pickle.HIGHEST_PROTOCOL)
         else:
-            raise ValueError(f"Unsupported file format {target.suffix!r}; use .pkl or .npy.")
+            raise ValueError(f"Unsupported file format {target.suffix!r}; use .csv, .pkl, or .npy.")
 
         return target
 
@@ -146,12 +170,33 @@ class QLearningAgent:
         path: str | Path,
         seed: int | None = None,
     ) -> tuple["QLearningAgent", dict[str, Any]]:
-        """Load a saved QLearningAgent and its metadata from .pkl or .npy."""
+        """Load a saved QLearningAgent and its metadata from .csv, .pkl, or .npy."""
         source = Path(path)
         if not source.exists():
             raise FileNotFoundError(f"Q-table file not found: {source}")
 
         suffix = source.suffix.lower()
+        if suffix == ".csv":
+            with source.open("r", newline="", encoding="utf-8") as fh:
+                reader = csv.DictReader(fh)
+                fieldnames = reader.fieldnames or []
+                if "dx_bin" not in fieldnames or "dy_bin" not in fieldnames:
+                    raise ValueError(f"Invalid CSV Q-table header in {source}: {fieldnames}")
+                use_vy = "vy_bin" in fieldnames
+                agent = cls(seed=seed)
+                agent.epsilon = agent.epsilon_min
+                for row in reader:
+                    state = (
+                        (int(row["dx_bin"]), int(row["dy_bin"]), int(row["vy_bin"]))
+                        if use_vy
+                        else (int(row["dx_bin"]), int(row["dy_bin"]))
+                    )
+                    agent.q_table[state] = np.array(
+                        [float(row["q_do_nothing"]), float(row["q_flap"])],
+                        dtype=np.float64,
+                    )
+            return agent, {"state_config": {"use_vy": use_vy}}
+
         if suffix == ".npy":
             raw = np.load(source, allow_pickle=True)
             payload = raw.item() if isinstance(raw, np.ndarray) else raw
@@ -159,7 +204,7 @@ class QLearningAgent:
             with source.open("rb") as fh:
                 payload = pickle.load(fh)
         else:
-            raise ValueError(f"Unsupported file format {source.suffix!r}; use .pkl or .npy.")
+            raise ValueError(f"Unsupported file format {source.suffix!r}; use .csv, .pkl, or .npy.")
 
         if not isinstance(payload, dict) or "q_table" not in payload:
             raise ValueError(f"Invalid Q-table checkpoint format in {source}.")

@@ -265,8 +265,8 @@ def parse_args() -> argparse.Namespace:
         description="Vibrant classic 2D visualization for Simplified Flappy Bird Q-learning."
     )
     parser.add_argument("--mode", choices=("watch", "train"), default="watch", help="Greedy watch or live train mode.")
-    parser.add_argument("--load-path", type=str, default="q_table.pkl", help="Saved Q-table path (.pkl or .npy).")
-    parser.add_argument("--save-path", type=str, default="q_table.pkl", help="Save destination when pressing [S].")
+    parser.add_argument("--load-path", type=str, default="q_table.csv", help="Saved Q-table path (.csv, .pkl, or .npy).")
+    parser.add_argument("--save-path", type=str, default="q_table.csv", help="Save destination when pressing [S] (.csv, .pkl, or .npy).")
     parser.add_argument("--speed", type=float, default=1.0, help="Initial speed multiplier (e.g. 1, 5, 25).")
     parser.add_argument("--use-vy", action="store_true", help="Use 3-feature state (dx, dy, vy) in fresh train mode.")
     parser.add_argument("--gap-bonus", action="store_true", help="Enable gap_alignment_bonus shaping term.")

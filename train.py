@@ -1,8 +1,8 @@
 """Headless tabular Q-learning trainer for Simplified Flappy Bird.
 
 Runs high-speed training without rendering, logs progress every N episodes,
-evaluates the greedy policy, saves the Q-table (.pkl or .npy), and plots a
-2-panel matplotlib learning curve (score & total reward with moving averages).
+evaluates the greedy policy, saves the Q-table (.csv, .pkl, or .npy), exports a
+plain-text training report (.txt), and plots a 2-panel matplotlib learning curve.
 """
 
 from __future__ import annotations
@@ -64,11 +64,115 @@ def evaluate_agent(
     rewards_arr = np.asarray(rewards, dtype=np.float64)
     return {
         "mean_score": float(np.mean(scores_arr)),
+        "std_score": float(np.std(scores_arr)),
         "median_score": float(np.median(scores_arr)),
         "min_score": float(np.min(scores_arr)),
         "max_score": float(np.max(scores_arr)),
         "mean_reward": float(np.mean(rewards_arr)),
     }
+
+
+def save_training_results(
+    results_path: str | Path,
+    args: argparse.Namespace,
+    state_config: dict[str, Any],
+    state_info: dict[str, Any],
+    reward_config: dict[str, Any],
+    agent: QLearningAgent,
+    milestones: list[tuple[int, float, int, float, float, int, float]],
+    total_time: float,
+    best_score: int,
+    eval_stats: dict[str, float],
+    q_table_path: Path,
+    plot_path: Path,
+) -> Path:
+    """Write a clean, presentation-ready plain-text summary of training & evaluation."""
+    target = Path(results_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    features = ", ".join(state_info["features"])
+    coverage = 100.0 * agent.num_states / max(int(state_info["total_states"]), 1)
+    final_avg_score = milestones[-1][1] if milestones else 0.0
+    final_avg_rew = milestones[-1][3] if milestones else 0.0
+
+    lines = [
+        "=" * 76,
+        "SIMPLIFIED FLAPPY BIRD — TABULAR Q-LEARNING TRAINING RESULTS",
+        "=" * 76,
+        "",
+        "1. ENVIRONMENT & STATE SPACE",
+        "-" * 76,
+        f"  Features           : {len(state_info['features'])}-feature ({features})",
+        f"  dx_bin_size        : {state_config['dx_bin_size']}  (range [{state_config['dx_min']}, {state_config['dx_max']}], {state_info['dx_bins']} bins)",
+        f"  dy_bin_size        : {state_config['dy_bin_size']}  (range [{state_config['dy_min']}, {state_config['dy_max']}], {state_info['dy_bins']} bins)",
+    ]
+    if state_config["use_vy"]:
+        lines.append(
+            f"  vy_bin_size        : {state_config['vy_bin_size']}  (range [{state_config['vy_min']}, {state_config['vy_max']}], {state_info['vy_bins']} bins)"
+        )
+    lines.extend(
+        [
+            f"  Theoretical States : {state_info['total_states']}",
+            f"  Visited States     : {agent.num_states} ({coverage:.1f}% coverage)",
+            "",
+            "2. REWARD SHAPING CONFIGURATION",
+            "-" * 76,
+            f"  alive_reward            : {reward_config['alive_reward']:+.2f}",
+            f"  pass_pipe_reward        : {reward_config['pass_pipe_reward']:+.2f}",
+            f"  collision_penalty       : {reward_config['collision_penalty']:+.2f}",
+            f"  use_gap_alignment_bonus : {'ON' if reward_config['use_gap_alignment_bonus'] else 'OFF'}",
+            f"  gap_alignment_bonus     : {reward_config['gap_alignment_bonus']:+.2f}  (scale={reward_config['gap_alignment_scale']})",
+            "",
+            "3. Q-LEARNING HYPERPARAMETERS",
+            "-" * 76,
+            f"  Episodes           : {args.episodes}  (max_steps={args.max_steps}, eval_max_steps={args.eval_max_steps})",
+            f"  Seed               : {args.seed}",
+            f"  Learning Rate (a)  : {agent.alpha}",
+            f"  Discount (gamma)   : {agent.gamma}",
+            f"  Epsilon Schedule   : {agent.epsilon_start} -> {agent.epsilon_min} (decay={agent.epsilon_decay}/episode)",
+            "",
+            "4. TRAINING PROGRESS MILESTONES",
+            "-" * 76,
+            f"  {'Episode':>8} | {'Avg Score':>9} | {'Max':>4} | {'Avg Reward':>10} | {'Epsilon':>8} | {'States':>6} | {'Time':>7}",
+            f"  {'-' * 8}-+-{'-' * 9}-+-{'-' * 4}-+-{'-' * 10}-+-{'-' * 8}-+-{'-' * 6}-+-{'-' * 7}",
+        ]
+    )
+
+    for ep, avg_s, max_s, avg_r, eps, n_st, elapsed in milestones:
+        lines.append(
+            f"  {ep:8d} | {avg_s:9.2f} | {max_s:4d} | {avg_r:10.1f} | {eps:8.4f} | {n_st:6d} | {elapsed:6.1f}s"
+        )
+
+    lines.extend(
+        [
+            "",
+            "5. TRAINING SUMMARY",
+            "-" * 76,
+            f"  Total Episodes     : {args.episodes}",
+            f"  Total Runtime      : {total_time:.2f} s",
+            f"  Best Train Score   : {best_score} pipes",
+            f"  Final Window Avg   : {final_avg_score:.2f} pipes  (Avg Reward: {final_avg_rew:.1f})",
+            f"  Final Q-Table Size : {agent.num_states} visited states",
+            "",
+            f"6. GREEDY EVALUATION ({args.eval_episodes} EPISODES, EPSILON = 0.0)",
+            "-" * 76,
+            f"  Mean Score         : {eval_stats['mean_score']:.2f} +/- {eval_stats['std_score']:.2f} pipes",
+            f"  Median Score       : {eval_stats['median_score']:.1f} pipes",
+            f"  Min / Max Score    : {eval_stats['min_score']:.0f} / {eval_stats['max_score']:.0f} pipes",
+            f"  Mean Total Reward  : {eval_stats['mean_reward']:.1f}",
+            "",
+            "7. OUTPUT ARTIFACTS",
+            "-" * 76,
+            f"  Q-Table            : {q_table_path}",
+            f"  Learning Curve     : {plot_path}",
+            f"  Results Report     : {target}",
+            "=" * 76,
+            "",
+        ]
+    )
+
+    target.write_text("\n".join(lines), encoding="utf-8")
+    return target
 
 
 def save_learning_curve(
@@ -151,7 +255,7 @@ def parse_args() -> argparse.Namespace:
         description="Fast headless tabular Q-learning trainer for Simplified Flappy Bird."
     )
     parser.add_argument("--episodes", type=int, default=5000, help="Number of training episodes.")
-    parser.add_argument("--print-every", type=int, default=500, help="Progress log interval.")
+    parser.add_argument("--print-every", type=int, default=100, help="Progress log interval.")
     parser.add_argument(
         "--max-steps",
         type=int,
@@ -191,8 +295,9 @@ def parse_args() -> argparse.Namespace:
 
     # Reproducibility & outputs
     parser.add_argument("--seed", type=int, default=42, help="Random seed.")
-    parser.add_argument("--save-path", type=str, default="q_table.pkl", help="Output Q-table path (.pkl or .npy).")
+    parser.add_argument("--save-path", type=str, default="q_table.csv", help="Output Q-table path (.csv, .pkl, or .npy).")
     parser.add_argument("--plot-path", type=str, default="learning_curve.png", help="Output matplotlib PNG path.")
+    parser.add_argument("--results-path", type=str, default="training_results.txt", help="Output plain-text training report path.")
     parser.add_argument("--eval-episodes", type=int, default=50, help="Greedy evaluation episodes after training.")
     parser.add_argument("--ma-window", type=int, default=100, help="Moving-average window for the plot.")
     parser.add_argument("--show", action="store_true", help="Display matplotlib plot interactively.")
@@ -269,6 +374,7 @@ def main() -> None:
 
     scores: list[int] = []
     rewards: list[float] = []
+    milestones: list[tuple[int, float, int, float, float, int, float]] = []
     best_score = 0
     start_time = time.perf_counter()
 
@@ -301,12 +407,16 @@ def main() -> None:
             w = min(args.print_every, len(scores))
             recent_scores = scores[-w:]
             recent_rewards = rewards[-w:]
+            avg_s = float(np.mean(recent_scores))
+            max_s = int(max(recent_scores))
+            avg_r = float(np.mean(recent_rewards))
             elapsed = time.perf_counter() - start_time
+            milestones.append((episode, avg_s, max_s, avg_r, agent.epsilon, agent.num_states, elapsed))
             print(
                 f"Ep {episode:5d}/{args.episodes} | "
-                f"Avg Score: {np.mean(recent_scores):6.2f} | "
-                f"Max: {max(recent_scores):3d} | "
-                f"Avg Rew: {np.mean(recent_rewards):7.1f} | "
+                f"Avg Score: {avg_s:6.2f} | "
+                f"Max: {max_s:3d} | "
+                f"Avg Rew: {avg_r:7.1f} | "
                 f"Eps: {agent.epsilon:.4f} | "
                 f"Q-States: {agent.num_states:4d} | "
                 f"{elapsed:5.1f}s"
@@ -359,6 +469,23 @@ def main() -> None:
         show=args.show,
     )
     print(f"Saved learning curve plot to: {plot_file}")
+
+    # Save plain-text training report
+    results_file = save_training_results(
+        results_path=args.results_path,
+        args=args,
+        state_config=state_config,
+        state_info=state_info,
+        reward_config=reward_config,
+        agent=agent,
+        milestones=milestones,
+        total_time=total_time,
+        best_score=best_score,
+        eval_stats=eval_stats,
+        q_table_path=saved_path,
+        plot_path=plot_file,
+    )
+    print(f"Saved training results to: {results_file}")
     print("=" * 72)
 
 
