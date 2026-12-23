@@ -80,9 +80,9 @@ Discrete space of 2 actions:
 
 ### 3. Compact State Space (`STATE_CONFIG` in `env.py`)
 
-`FlappyBirdEnv.get_state()` maps continuous observations into compact integer bins using:
+`FlappyBirdEnv.get_state()` maps each continuous observation $x$ with bin width $b$ (`bin_size`) into a compact integer bin using:
 
-$$\text{bin}(x) = \operatorname{round}\!\left(\frac{\operatorname{clip}(x, x_{\min}, x_{\max})}{\text{bin\_size}}\right)$$
+$$\mathrm{bin}(x) = \mathrm{round}\!\left(\frac{\mathrm{clip}(x, x_{\min}, x_{\max})}{b}\right)$$
 
 | Feature | Definition | Range | Default Bin Size | Bins |
 | --- | --- | --- | --- | --- |
@@ -104,9 +104,9 @@ $$\text{bin}(x) = \operatorname{round}\!\left(\frac{\operatorname{clip}(x, x_{\m
 | `gap_alignment_bonus` | `+0.2` | Max per-step bonus when centered on the next gap |
 | `gap_alignment_scale` | `1.5` | Vertical distance over which the bonus decays linearly to `0` |
 
-When `use_gap_alignment_bonus` is enabled, each surviving step adds:
+When `use_gap_alignment_bonus` is enabled, each surviving step adds (with bonus weight $w_{\mathrm{align}}$ = `gap_alignment_bonus` and decay scale $s_{\mathrm{align}}$ = `gap_alignment_scale`):
 
-$$r_{\text{align}} = \text{gap\_alignment\_bonus} \cdot \max\!\left(0,\; 1 - \frac{|y_{\text{bird}} - y_{\text{gap}}|}{\text{gap\_alignment\_scale}}\right)$$
+$$r_{\mathrm{align}} = w_{\mathrm{align}} \cdot \max\!\left(0,\; 1 - \frac{|y_{\mathrm{bird}} - y_{\mathrm{gap}}|}{s_{\mathrm{align}}}\right)$$
 
 ---
 
@@ -114,9 +114,9 @@ $$r_{\text{align}} = \text{gap\_alignment\_bonus} \cdot \max\!\left(0,\; 1 - \fr
 
 `QLearningAgent` stores visited states sparsely in a dictionary mapping discrete state tuples to 2-element `float64` NumPy arrays `[Q(s, 0), Q(s, 1)]` and applies the standard off-policy Bellman TD update:
 
-$$Q(s, a) \leftarrow Q(s, a) + \alpha \Bigl(r + \gamma (1 - \mathbb{1}_{\text{terminated}}) \max_{a'} Q(s', a') - Q(s, a)\Bigr)$$
+$$Q(s, a) \leftarrow Q(s, a) + \alpha \Bigl(r + \gamma (1 - \mathbf{1}_{\mathrm{terminated}}) \max_{a'} Q(s', a') - Q(s, a)\Bigr)$$
 
-- **Exploration**: $\epsilon$-greedy with per-episode multiplicative decay $\epsilon \leftarrow \max(\epsilon_{\min}, \epsilon \cdot \epsilon_{\text{decay}})$.
+- **Exploration**: $\epsilon$-greedy with per-episode multiplicative decay $\epsilon \leftarrow \max(\epsilon_{\min}, \epsilon \cdot \epsilon_{\mathrm{decay}})$.
 - **Tie-Breaking**: When $Q(s, 0) = Q(s, 1)$ (such as unvisited states during greedy evaluation), the agent picks `0` (Do Nothing) so it does not spam-flap into the ceiling.
 - **Checkpointing**: `save()` and `load()` support both `.pkl` and `.npy` formats and store the Q-table alongside hyperparameters, `state_config`, `reward_config`, and training metadata. Loading a checkpoint in `visualize_2d.py` automatically restores its matching `state_config`.
 
